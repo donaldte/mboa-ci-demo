@@ -1,0 +1,29 @@
+# Les réglages des outils : pytest, la couverture, ruff. (Pas de paquet Python à publier ici.)
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "scripts"]
+addopts = "-ra"  # à la fin, la liste des tests sautés et pourquoi : un test sauté n'est pas un test vert
+
+[tool.coverage.run]
+source = ["boutique"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+# E/W/F : les erreurs ; I : l'ordre des imports ; B : les pièges courants ; UP : le Python moderne ;
+# S : les règles de sécurité (bandit) : mots de passe en dur, eval, requêtes sans délai…
+select = ["E", "W", "F", "I", "B", "UP", "S"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["boutique", "prochaine_version"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S310"]  # assert, et urllib vers notre propre boutique : normal dans des tests
+"scripts/**" = ["S603", "S607"]  # le script de version lance git, exprès
