@@ -1,0 +1,23 @@
+# La boutique entière, pour les tests de bout en bout : l'API (construite ici) et son Redis.
+#   docker compose up --build --detach --wait     puis     docker compose down --volumes
+name: mboa-ci-demo
+
+services:
+  redis:
+    image: redis:8-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  api:
+    build: .
+    image: mboa-ci-demo:local
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      redis:
+        condition: service_healthy
