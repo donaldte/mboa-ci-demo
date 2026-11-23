@@ -1,0 +1,136 @@
+# L'intégration continue : à chaque pull request. La livraison et les contrôles de nuit l'appellent aussi.
+#
+#   Qualité ─────────────┐
+#   Unitaires × 3 ───────┼──► Bout en bout ──► CI ok   (le seul check à exiger sur main)
+#   Intégration (Redis) ─┘
+name: CI
+
+on:
+  pull_request:
+  workflow_call: # réutilisable : livraison.yml et nuit.yml l'appellent avec « uses: »
+
+permissions: {}
+
+concurrency:
+  # Un nouveau push sur la PR annule le run d'avant, devenu inutile. Sur main, on n'annule jamais.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash # set -e, et -o pipefail : une commande qui échoue au milieu d'un « | » fait échouer l'étape
+
+jobs:
+  qualite:
+    name: Qualité
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/preparer-python
+      - name: Lint, sécurité comprise (ruff)
+        run: ruff check --output-format=github .
+      - name: Mise en forme (ruff format)
+        run: ruff format --check --diff .
+
+  unitaires:
+    name: Unitaires (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true # un échec arrête les autres : la même erreur ne se paie pas trois fois
+      matrix:
+        python: ["3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/preparer-python
+        with:
+          python: ${{ matrix.python }}
+      - name: Tests unitaires, avec la couverture
+        run: python -m pytest tests/unit --cov --cov-report=term --cov-report=xml --cov-fail-under=90
+      - name: Garder le rapport de couverture
+        if: matrix.python == '3.13'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: couverture
+          path: coverage.xml
+          retention-days: 7
+
+  integration:
+    name: Intégration (Redis)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    services:
+      redis: # un conteneur à côté du job, le temps du job
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/preparer-python
+      - name: Tests d'intégration, contre un vrai Redis
+        env:
+          REDIS_URL: redis://127.0.0.1:6379/0
+        run: python -m pytest tests/integration -v
+
+  bout-en-bout:
+    name: Bout en bout (Compose)
+    needs: [qualite, unitaires, integration] # en série : seulement si les trois sont verts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Construire l'image et démarrer la boutique
+        run: docker compose up --build --detach --wait --wait-timeout 120
+      - uses: $/.github/actions/preparer-python
+      - name: Tests de bout en bout, par HTTP
+        env:
+          BOUTIQUE_URL: http://127.0.0.1:8000
+        run: python -m pytest tests/e2e -v
+      - name: Les journaux de la boutique, si ça a cassé
+        if: failure()
+        run: docker compose logs
+      - name: Tout arrêter
+        if: always()
+        run: docker compose down --volumes
+
+  ci-ok:
+    name: CI ok
+    if: ${{ !cancelled() }} # tourne même si un job a échoué : c'est lui qui le dit
+    needs: [qualite, unitaires, integration, bout-en-bout]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Tous les jobs sont-ils verts ?
+        env:
+          RESULTATS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Résultats : $RESULTATS"
+          for resultat in $RESULTATS; do
+            if [ "$resultat" != success ]; then
+              echo "::error::Au moins un job n'est pas vert ($resultat)"
+              exit 1
+            fi
+          done

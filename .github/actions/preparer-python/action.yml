@@ -1,0 +1,28 @@
+# Notre action composite : les étapes que chaque job Python répète, écrites une seule fois.
+# On l'appelle avec   uses: $/.github/actions/preparer-python   ($/ : ce dépôt, au commit qui tourne).
+name: Préparer Python
+description: Installe Python, avec le cache de pip, puis les dépendances du projet.
+
+inputs:
+  python:
+    description: La version de Python
+    default: "3.13"
+  dependances:
+    description: Le fichier des dépendances à installer
+    default: requirements-dev.txt
+
+runs:
+  using: composite
+  steps:
+    - name: Installer Python ${{ inputs.python }}
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: ${{ inputs.python }}
+        cache: pip
+        cache-dependency-path: requirements*.txt
+
+    - name: Installer les dépendances
+      shell: bash
+      env:
+        DEPENDANCES: ${{ inputs.dependances }}
+      run: python -m pip install --disable-pip-version-check -r "$DEPENDANCES"

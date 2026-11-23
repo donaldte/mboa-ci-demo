@@ -1,0 +1,72 @@
+# Leçon 1 : l'anatomie d'un workflow. On le lance à la main : Actions → Bonjour → Run workflow.
+name: Bonjour
+
+on:
+  workflow_dispatch:
+    inputs:
+      prenom:
+        description: Qui saluer ?
+        type: string
+        default: la promo
+
+permissions: {} # rien par défaut ; chaque job demande ce qu'il lui faut
+
+defaults:
+  run:
+    shell: bash # set -e, et -o pipefail : une commande qui échoue au milieu d'un « | » fait échouer l'étape
+
+jobs:
+  saluer:
+    name: Saluer
+    runs-on: ubuntu-latest # une machine neuve, rien que pour ce job, effacée à la fin
+    timeout-minutes: 5
+    permissions:
+      contents: read # lire le code, pour actions/checkout
+    outputs:
+      heure: ${{ steps.heure.outputs.maintenant }}
+    steps:
+      - name: Dire bonjour
+        env:
+          PRENOM: ${{ inputs.prenom }} # une entrée passe par env, jamais directement dans run
+        run: echo "Bonjour $PRENOM !"
+
+      - name: Où suis-je ?
+        run: |
+          echo "Machine : $(lsb_release -ds), $(nproc) processeurs, $(free -h | awk '/Mem/ {print $2}') de mémoire"
+          echo "Dépôt $GITHUB_REPOSITORY, commit ${GITHUB_SHA:0:7}, événement $GITHUB_EVENT_NAME, lancé par $GITHUB_ACTOR"
+          echo "Dossier de travail : $PWD"
+          ls -A # vide : sans actions/checkout, le code n'est pas là
+
+      - name: Récupérer le code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # on ne pousse rien : on ne garde pas le jeton sur le disque
+
+      - name: Et maintenant ?
+        run: ls -A
+
+      - name: Une sortie, pour le job suivant
+        id: heure
+        run: echo "maintenant=$(date -u +%H:%M:%S)" >> "$GITHUB_OUTPUT"
+
+      - name: Le résumé du run
+        env:
+          PRENOM: ${{ inputs.prenom }}
+        run: |
+          {
+            echo "### Bonjour $PRENOM 👋"
+            echo "Ce job a tourné sur une machine neuve, effacée à la fin."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  ensuite:
+    name: Ensuite
+    needs: saluer # en série : attend que « Saluer » ait fini, et réussi
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Lire la sortie du job précédent
+        env:
+          HEURE: ${{ needs.saluer.outputs.heure }}
+        run: |
+          echo "« Saluer » a écrit son heure : $HEURE (UTC)."
+          ls -A # vide encore : chaque job a sa propre machine

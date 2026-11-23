@@ -1,0 +1,27 @@
+# Notre deuxième action composite : refuser un titre de PR qui ne suit pas Conventional Commits.
+# À la squash merge, ce titre devient le message du commit sur main… et c'est lui qui décide de la version.
+name: Titre Conventional Commits
+description: "Échoue si le titre n'est pas de la forme « type(portée): description »."
+
+inputs:
+  titre:
+    description: Le titre à vérifier (celui de la pull request)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Vérifier le titre
+      shell: bash
+      env:
+        TITRE: ${{ inputs.titre }} # par env, jamais ${{ … }} directement dans run : le titre vient de n'importe qui
+      run: |
+        types='feat|fix|perf|refactor|docs|test|build|ci|chore'
+        motif="^($types)(\([a-z0-9-]+\))?!?: .+"
+        if [[ "$TITRE" =~ $motif ]]; then
+          echo "Titre conforme : $TITRE"
+        else
+          echo "::error title=Titre de PR::Le titre ne suit pas Conventional Commits. Exemples : « feat: livraison gratuite », « fix(prix): arrondi de la TVA »."
+          echo "Titre reçu : $TITRE"
+          exit 1
+        fi

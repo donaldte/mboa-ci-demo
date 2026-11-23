@@ -1,0 +1,24 @@
+# Le titre d'une PR devient, à la squash merge, le message du commit sur main… et décide de la version.
+name: Titre de PR
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize] # « edited » : on revérifie quand le titre change
+
+permissions: {}
+
+concurrency:
+  group: titre-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  titre:
+    name: Titre de PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {} # aucun droit, aucun secret : le titre est la seule chose qu'on lit
+    steps:
+      # $/ : l'action de ce dépôt, au commit qui tourne. Pas besoin de actions/checkout.
+      - uses: $/.github/actions/titre-conventionnel
+        with:
+          titre: ${{ github.event.pull_request.title }}
