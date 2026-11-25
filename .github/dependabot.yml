@@ -1,0 +1,49 @@
+# Dependabot ouvre des PR pour tenir à jour : les actions (SHA et commentaire de version), Python, les images.
+# Les titres suivent Conventional Commits (ci(deps): …, build(deps): …) : notre check « Titre de PR » passe.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories: ["/", "/.github/actions/*"] # les workflows, et nos actions composites
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7 # une version neuve attend 7 jours : les attaques sont souvent repérées avant
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+      include: scope
+
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      python:
+        patterns: ["*"]
+    commit-message:
+      prefix: build
+      include: scope
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build
+      include: scope
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build
+      include: scope

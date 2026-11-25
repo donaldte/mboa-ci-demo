@@ -1,0 +1,139 @@
+# La livraison continue. Chaque commit sur main :
+#   CI ──► Version (tag + release) ──► Image (ghcr.io) ──► Production (attend ton feu vert)
+# La version est calculée depuis les messages Conventional Commits : feat → 1.3.0, fix → 1.2.1, feat! → 2.0.0.
+name: Livraison
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: livraison
+  cancel-in-progress: false # une livraison commencée va jusqu'au bout ; la suivante attend son tour
+
+defaults:
+  run:
+    shell: bash # set -e, et -o pipefail : une commande qui échoue au milieu d'un « | » fait échouer l'étape
+
+jobs:
+  ci:
+    name: CI
+    uses: $/.github/workflows/ci.yml # la même CI que les PR : on ne livre que ce qui a été vérifié
+    permissions:
+      contents: read
+
+  version:
+    name: Version
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # poser le tag et publier la release
+    outputs:
+      version: ${{ steps.calcul.outputs.version }}
+    steps:
+      - name: Récupérer le code, toute l'histoire et les tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # il faut les commits depuis la dernière version, et les tags
+          persist-credentials: true # zizmor: ignore[artipacked] le job pousse le tag, et ne publie aucun artefact
+
+      - name: Calculer la version (SemVer, d'après les messages des commits)
+        id: calcul
+        run: python3 scripts/prochaine_version.py | tee -a "$GITHUB_OUTPUT"
+
+      - name: Poser le tag annoté
+        if: steps.calcul.outputs.nouvelle == 'true'
+        env:
+          VERSION: ${{ steps.calcul.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$VERSION" -m "Mboa CI demo $VERSION"
+          git push origin "$VERSION"
+
+      - name: Publier la release, notes générées
+        if: steps.calcul.outputs.version != ''
+        env:
+          VERSION: ${{ steps.calcul.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$VERSION" > /dev/null 2>&1; then
+            echo "La release $VERSION existe déjà."
+          else
+            gh release create "$VERSION" --verify-tag --generate-notes --title "$VERSION"
+          fi
+          echo "### 🏷️ Version $VERSION" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Rien à publier ?
+        if: steps.calcul.outputs.version == ''
+        run: |
+          echo "Que des docs, ci, test… depuis la dernière version : pas de nouvelle version." >> "$GITHUB_STEP_SUMMARY"
+
+  image:
+    name: Image
+    needs: version
+    if: needs.version.outputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write # pousser l'image sur ghcr.io
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Se connecter à ghcr.io
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Les étiquettes de l'image (1.3.0, 1.3, 1, latest, sha-…)
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}},value=${{ needs.version.outputs.version }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ needs.version.outputs.version }}
+            type=semver,pattern={{major}},value=${{ needs.version.outputs.version }}
+            type=sha
+      - name: Construire et pousser l'image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: VERSION=${{ needs.version.outputs.version }}
+
+  production:
+    name: Production
+    needs: [version, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: # l'environnement « production » : un humain approuve, ses secrets ne sortent que d'ici
+      name: production
+      url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.version.outputs.version }}
+    permissions: {}
+    steps:
+      - name: Déployer (aujourd'hui une simulation ; demain, ssh et docker compose sur ta VM)
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          IMAGE: ghcr.io/${{ github.repository }}
+          JETON: ${{ secrets.JETON_DEPLOIEMENT }} # un secret de l'environnement production
+        run: |
+          if [ -n "$JETON" ]; then
+            echo "Le secret JETON_DEPLOIEMENT est bien là (si on l'affichait, GitHub écrirait ***)."
+          else
+            echo "::warning::Pas de secret JETON_DEPLOIEMENT dans l'environnement production."
+          fi
+          echo "Déploiement de ${IMAGE,,}:${VERSION#v}"
+          {
+            echo "### 🚀 $VERSION en production"
+            echo "Image : \`${IMAGE,,}:${VERSION#v}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

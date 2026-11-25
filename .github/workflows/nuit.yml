@@ -1,0 +1,42 @@
+# Les contrôles de nuit. Le monde bouge même quand le code ne bouge pas : une nouvelle faille publiée,
+# une image de base qui change, un outil mis à jour. Chaque nuit, on revérifie main.
+name: Contrôles de nuit
+
+on:
+  schedule:
+    - cron: "37 2 * * *" # 02 h 37 à Douala
+      timezone: Africa/Lagos
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: nuit
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash # set -e, et -o pipefail : une commande qui échoue au milieu d'un « | » fait échouer l'étape
+
+jobs:
+  ci:
+    name: CI complète
+    uses: $/.github/workflows/ci.yml # la même CI, réutilisée telle quelle
+    permissions:
+      contents: read
+
+  audit:
+    name: Failles connues (pip-audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/preparer-python
+        with:
+          dependances: requirements-securite.txt
+      - name: Les dépendances de la boutique ont-elles une faille publiée ?
+        run: pip-audit --requirement requirements.txt --progress-spinner off

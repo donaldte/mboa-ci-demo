@@ -1,0 +1,77 @@
+# La sécurité, à chaque PR et sur main : le code (CodeQL), nos workflows (zizmor), les dépendances ajoutées.
+name: Sécurité
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 3 * * 1" # chaque lundi : de nouvelles règles CodeQL sortent même si le code ne bouge pas
+      timezone: Africa/Lagos
+
+permissions: {}
+
+concurrency:
+  group: securite-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash # set -e, et -o pipefail : une commande qui échoue au milieu d'un « | » fait échouer l'étape
+
+jobs:
+  codeql:
+    name: CodeQL (${{ matrix.langage }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write # publier les alertes dans l'onglet Security
+    strategy:
+      fail-fast: false
+      matrix:
+        langage: [python, actions] # « actions » : CodeQL lit aussi nos workflows
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Préparer CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.langage }}
+          build-mode: none
+      - name: Analyser
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.langage }}
+
+  workflows:
+    name: Nos workflows (zizmor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/preparer-python
+        with:
+          dependances: requirements-securite.txt
+      - name: Auditer les workflows, les actions et Dependabot
+        env:
+          GH_TOKEN: ${{ github.token }} # active les audits en ligne : commits imposteurs, actions vulnérables
+        run: zizmor --format=github .github
+
+  dependances:
+    name: Dépendances de la PR
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Refuser une dépendance vulnérable
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
