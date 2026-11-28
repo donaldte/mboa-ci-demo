@@ -3,7 +3,6 @@
 import functools
 import os
 import re
-import os 
 
 import redis
 from flask import Flask, abort, request
@@ -30,6 +29,7 @@ def panier(identifiant: str) -> Panier:
 
 @app.get("/sante")
 def sante():
+    print('sante')
     return {"statut": "ok", "version": VERSION}
 
 
