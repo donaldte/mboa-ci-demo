@@ -16,9 +16,10 @@ jobs:
     name: Titre de PR
     runs-on: ubuntu-latest
     timeout-minutes: 2
-    permissions: {} # aucun droit, aucun secret : le titre est la seule chose qu'on lit
+    permissions: {}
     steps:
-      # $/ : l'action de ce dépôt, au commit qui tourne. Pas besoin de actions/checkout.
-      - uses: $/.github/actions/titre-conventionnel
-        with:
-          titre: ${{ github.event.pull_request.title }}
+      # « Plus simple, sans action à part », a dit quelqu'un…
+      - name: Vérifier le titre
+        run: |
+          echo "Titre : ${{ github.event.pull_request.title }}"
+          [[ "${{ github.event.pull_request.title }}" =~ ^(feat|fix|perf|refactor|docs|test|build|ci|chore)(\(.+\))?!?:\ .+ ]]
