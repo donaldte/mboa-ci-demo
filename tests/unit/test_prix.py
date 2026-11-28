@@ -2,7 +2,7 @@
 
 import pytest
 
-from boutique.prix import en_fcfa, prix_ttc, remise
+from boutique.prix import en_fcfa, frais_livraison, prix_ttc, remise
 
 
 def test_le_prix_ttc_ajoute_la_tva():
@@ -30,6 +30,14 @@ def test_la_remise(prix, pourcentage, attendu):
 def test_une_remise_de_plus_de_100_pourcent_est_refusee():
     with pytest.raises(ValueError):
         remise(4500, 120)
+
+
+@pytest.mark.parametrize(
+    ("total", "frais"),
+    [(0, 1500), (19_999, 1500), (20_000, 0), (35_000, 0)],  # 20 000 pile : c'est offert
+)
+def test_les_frais_de_livraison(total, frais):
+    assert frais_livraison(total) == frais
 
 
 @pytest.mark.parametrize(

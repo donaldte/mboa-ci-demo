@@ -35,6 +35,11 @@ def test_un_prix_passe_par_toute_la_chaine():
     assert corps["affiche"] == "1 193 FCFA"
 
 
+def test_la_livraison_est_offerte_des_20_000_fcfa():
+    _, corps = appel("GET", "/livraison?total=20000")
+    assert corps["frais"] == 0
+
+
 def test_un_panier_de_bout_en_bout():
     client = f"e2e-{uuid.uuid4().hex[:8]}"
     article = {"produit": "Riz parfumé 5 kg", "prix": 4500, "quantite": 2}

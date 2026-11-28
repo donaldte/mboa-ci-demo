@@ -8,7 +8,7 @@ import redis
 from flask import Flask, abort, request
 
 from boutique.panier import Panier, connexion
-from boutique.prix import en_fcfa, prix_ttc
+from boutique.prix import en_fcfa, frais_livraison, prix_ttc
 
 # La version de l'image, posée par la livraison (docker build --build-arg VERSION=v1.2.0).
 VERSION = os.environ.get("MBOA_VERSION", "dev")
@@ -39,6 +39,15 @@ def prix():
         abort(400, "ht : un prix hors taxes en FCFA, un entier positif")
     ttc = prix_ttc(ht)
     return {"ht": ht, "ttc": ttc, "affiche": en_fcfa(ttc)}
+
+
+@app.get("/livraison")
+def livraison():
+    total = request.args.get("total", type=int)
+    if total is None or total < 0:
+        abort(400, "total : le montant de la commande en FCFA, un entier positif")
+    frais = frais_livraison(total)
+    return {"total": total, "frais": frais, "affiche": en_fcfa(frais)}
 
 
 @app.post("/panier/<identifiant>")

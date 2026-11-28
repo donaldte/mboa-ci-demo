@@ -22,6 +22,12 @@ def test_un_prix_manquant_ou_faux_est_refuse():
     assert client.get("/prix?ht=-5").status_code == 400
 
 
+def test_les_frais_de_livraison():
+    assert client.get("/livraison?total=5000").json["frais"] == 1500
+    assert client.get("/livraison?total=25000").json["affiche"] == "0 FCFA"
+    assert client.get("/livraison").status_code == 400
+
+
 def test_remplir_puis_lire_un_panier(faux_redis):
     reponse = client.post("/panier/awa", json={"produit": "Riz parfumé 5 kg", "prix": 4500, "quantite": 2})
     assert reponse.status_code == 201
