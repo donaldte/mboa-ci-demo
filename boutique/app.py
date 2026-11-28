@@ -55,6 +55,5 @@ def ajouter(identifiant: str):
 @app.get("/panier/<identifiant>")
 def voir(identifiant: str):
     le_panier = panier(identifiant
-    test_panier = le_panier 
     total = le_panier.total()
     return {"lignes": le_panier.lignes(), "total": total, "affiche": en_fcfa(total)}
